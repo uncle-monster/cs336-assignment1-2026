@@ -1,11 +1,24 @@
 import os
-from .pretokenization import pre_tokenization
+from .pretokenization import pre_tokenization_parallel
+from .pretokenization import pre_tokenization_serial
 
 
 def tuple_to_bytes(
     input: tuple[bytes, ...],
 ) -> bytes:
     return b"".join(input)
+
+
+def chosen_pair_tuple_not_found(
+    pre_token: tuple[bytes, ...],
+    chosen_pair_tuple: tuple[bytes, bytes],
+) -> bool:
+    result = True
+    for i in range(len(pre_token)):
+        if i < len(pre_token) - 1 and (pre_token[i], pre_token[i + 1]) == chosen_pair_tuple:
+            result = False
+            break
+    return result
 
 
 def train_bpe(
@@ -50,7 +63,7 @@ def train_bpe(
     outputs:
         pre_tokens (dict[tuple[bytes, ...], int])
     """
-    pre_tokens = pre_tokenization(input_path, special_tokens)
+    pre_tokens = pre_tokenization_parallel(input_path, special_tokens)
 
     """3.Merges
     inputs:
@@ -61,15 +74,15 @@ def train_bpe(
         merges: list[tuple[bytes, bytes]]
     """
     merges = []
+    counts = {}
+    for pre_token, num in pre_tokens.items():
+        pair_list = [(pre_token[i], pre_token[i + 1]) for i in range(len(pre_token) - 1)]
+        for pair in pair_list:
+            if pair in counts:
+                counts[pair] += num
+            else:
+                counts[pair] = num
     while len(vocab) < vocab_size:
-        counts = {}
-        for pre_token, num in pre_tokens.items():
-            pair_list = [(pre_token[i], pre_token[i + 1]) for i in range(len(pre_token) - 1)]
-            for pair in pair_list:
-                if pair in counts:
-                    counts[pair] += num
-                else:
-                    counts[pair] = num
         """if counts are empty, s.t. no more pair, 
         then end training
         """
@@ -82,17 +95,47 @@ def train_bpe(
         new_pre_tokens = {}
         for pre_token, num in pre_tokens.items():
             new_pre_token = []
-            i = 0
-            while i < len(pre_token):
-                if i < len(pre_token) - 1 and (pre_token[i], pre_token[i + 1]) == chosen_pair_tuple:
-                    new_pre_token.append(vocab[len(vocab) - 1])
-                    i += 2
+            if chosen_pair_tuple_not_found(pre_token, chosen_pair_tuple):
+                if tuple(pre_token) in new_pre_tokens:
+                    new_pre_tokens[tuple(pre_token)] += num
                 else:
-                    new_pre_token.append(pre_token[i])
-                    i += 1
-            if tuple(new_pre_token) in new_pre_tokens:
-                new_pre_tokens[tuple(new_pre_token)] += num
+                    new_pre_tokens[tuple(pre_token)] = num
             else:
-                new_pre_tokens[tuple(new_pre_token)] = num
+                i = 0
+                while i < len(pre_token):
+                    if i < len(pre_token) - 1 and (pre_token[i], pre_token[i + 1]) == chosen_pair_tuple:
+                        new_pre_token.append(vocab[len(vocab) - 1])
+                        i += 2
+                        """"update counts{} [x,a,b,c]->[x,ab,c]"""
+                        if len(new_pre_token) > 1:
+                            if (new_pre_token[len(new_pre_token) - 2], vocab[len(vocab) - 1]) in counts:
+                                counts[(new_pre_token[len(new_pre_token) - 2], vocab[len(vocab) - 1])] += num
+                            else:
+                                counts[(new_pre_token[len(new_pre_token) - 2], vocab[len(vocab) - 1])] = num
+                            counts[(new_pre_token[len(new_pre_token) - 2], chosen_pair_tuple[0])] -= num
+                            """del if =0"""
+                            if counts[(new_pre_token[len(new_pre_token) - 2], chosen_pair_tuple[0])] == 0:
+                                del counts[(new_pre_token[len(new_pre_token) - 2], chosen_pair_tuple[0])]
+                        if i < len(pre_token):
+                            if (vocab[len(vocab) - 1], pre_token[i]) in counts:
+                                counts[(vocab[len(vocab) - 1], pre_token[i])] += num
+                            else:
+                                counts[(vocab[len(vocab) - 1], pre_token[i])] = num
+                            counts[(chosen_pair_tuple[1], pre_token[i])] -= num
+                            """del if =0"""
+                            if counts[(chosen_pair_tuple[1], pre_token[i])] == 0:
+                                del counts[(chosen_pair_tuple[1], pre_token[i])]
+                        counts[chosen_pair_tuple] -= num
+                        """del if =0"""
+                        if counts[chosen_pair_tuple] == 0:
+                            del counts[chosen_pair_tuple]
+
+                    else:
+                        new_pre_token.append(pre_token[i])
+                        i += 1
+                if tuple(new_pre_token) in new_pre_tokens:
+                    new_pre_tokens[tuple(new_pre_token)] += num
+                else:
+                    new_pre_tokens[tuple(new_pre_token)] = num
         pre_tokens = new_pre_tokens
     return (vocab, merges)
