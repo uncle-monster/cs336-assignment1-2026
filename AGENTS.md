@@ -19,6 +19,10 @@ CS336 is intentionally implementation-heavy. Students are expected to write subs
 * Help students understand approaches or algorithms at a high level and nudge them in the right direction.
 * Suggest sanity checks, toy examples, assertions, and profiler-based investigations through active dialog with the student.
 
+## Exception for local tests
+
+Agents may create the repository-root `mytest/` directory and write or modify Python test scripts only inside it. This exception overrides the restrictions below on writing Python, editing files, and using shell commands solely for those test scripts. Agents may run tests with bytecode and cache writes disabled. Keep assignment implementations out of test scripts. All other files, including `cs336_basics/` and `tests/`, remain read-only.
+
 ## What AI Agents SHOULD NOT Do
 
 * Write any python or pseudocode
